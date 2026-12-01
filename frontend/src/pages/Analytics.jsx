@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { DonutChart, BarChart as TremorBarChart, Card } from '@tremor/react';
 import CrashSimulator from '@/components/CrashSimulator';
+import { DisclaimerFooter } from '@/components/DisclaimerText';
 
 const Analytics = () => {
   const [analytics, setAnalytics] = useState(null);
@@ -57,7 +58,7 @@ const Analytics = () => {
     try {
       const response = await axios.post(`${API}/analytics/rebalance`, targetAllocation);
       setRebalanceSuggestions(response.data.suggestions);
-      toast.success('Rebalancing suggestions generated!');
+      toast.success('Allocation drift calculated vs your target.');
     } catch (error) {
       console.error('Error generating rebalancing:', error);
       toast.error('Failed to generate suggestions');
@@ -277,7 +278,7 @@ const Analytics = () => {
                           <h4 className="text-lg font-bold text-white">{suggestion.sector}</h4>
                           <span
                             className={`px-2 py-1 rounded text-xs font-medium ${
-                              suggestion.action === 'Buy'
+                              suggestion.action === 'Under-target'
                                 ? 'bg-emerald-500/20 text-emerald-400'
                                 : 'bg-rose-500/20 text-rose-400'
                             }`}
@@ -312,7 +313,7 @@ const Analytics = () => {
             ) : (
               <div className="text-center py-12 bg-slate-800/50 rounded-lg">
                 <AlertCircle className="w-12 h-12 text-slate-600 mx-auto mb-3" />
-                <p className="text-slate-400">Click "Generate Suggestions" to get rebalancing recommendations</p>
+                <p className="text-slate-400">Click "Generate Suggestions" to see your allocation drift vs target</p>
               </div>
             )}
           </div>
@@ -321,7 +322,7 @@ const Analytics = () => {
           <div className="glass-card p-6" data-testid="recommendations-section">
             <h2 className="text-2xl font-bold text-white mb-6 flex items-center">
               <Lightbulb className="w-6 h-6 mr-3 text-yellow-400" />
-              AI-Powered Stock Recommendations
+              Fundamental Screen Results
             </h2>
 
             {recommendations.length > 0 ? (
@@ -337,7 +338,7 @@ const Analytics = () => {
                           </span>
                           <span
                             className={`px-2 py-1 rounded text-xs font-medium ${
-                              rec.recommendation === 'Strong Buy'
+                              rec.recommendation === 'Strong Match'
                                 ? 'bg-emerald-500/20 text-emerald-400'
                                 : 'bg-blue-500/20 text-blue-400'
                             }`}
@@ -414,6 +415,10 @@ const Analytics = () => {
           </Button>
         </div>
       )}
+
+      <div className="mt-8">
+        <DisclaimerFooter />
+      </div>
     </div>
   );
 };
