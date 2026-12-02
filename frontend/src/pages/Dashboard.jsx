@@ -14,6 +14,12 @@ const Dashboard = () => {
 
   useEffect(() => {
     fetchDashboardData();
+    // Refresh live while the dashboard is open (indices move every tick during
+    // market hours). Poll only when the tab is visible to avoid background churn.
+    const id = setInterval(() => {
+      if (document.visibilityState === 'visible') fetchDashboardData();
+    }, 30000);
+    return () => clearInterval(id);
   }, []);
 
   const fetchDashboardData = async () => {
