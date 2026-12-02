@@ -6,11 +6,71 @@ Abstracts market data sources (yfinance, Kite, Shoonya, Dhan, NSE Direct) for re
 from abc import ABC, abstractmethod
 from typing import Dict, List, Any, Optional
 import os
+import time
+import threading
 import logging
 import yfinance as yf
 import pandas as pd
 
 logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Angel One instrument master (symbol -> token) resolver.
+#
+# Angel's searchScrip endpoint is aggressively rate-limited ("Access denied
+# because of exceeding access rate") when called once per symbol for a whole
+# portfolio. Instead we download Angel's public instrument master ONCE per day
+# and resolve NSE equity symbols to their tokens locally — no per-symbol API
+# calls. Network/parse failures degrade gracefully to searchScrip.
+# ---------------------------------------------------------------------------
+_SCRIP_MASTER_URL = (
+    "https://margincalculator.angelbroking.com/OpenAPI_File/files/OpenAPIScripMaster.json"
+)
+_SCRIP_MASTER_TTL = 24 * 3600  # refresh at most once per day
+_scrip_master_map: Dict[str, str] = {}  # clean NSE symbol -> numeric token
+_scrip_master_loaded_at: float = 0.0
+_scrip_master_lock = threading.Lock()
+
+
+def _load_angel_scrip_master(force: bool = False) -> Dict[str, str]:
+    """Return a cached {NSE_equity_symbol: token} map from Angel's instrument
+    master, downloading (and caching for a day) on first use or expiry."""
+    global _scrip_master_map, _scrip_master_loaded_at
+    now = time.time()
+    if not force and _scrip_master_map and (now - _scrip_master_loaded_at) < _SCRIP_MASTER_TTL:
+        return _scrip_master_map
+    with _scrip_master_lock:
+        # Re-check inside the lock: another thread may have just loaded it.
+        if not force and _scrip_master_map and (time.time() - _scrip_master_loaded_at) < _SCRIP_MASTER_TTL:
+            return _scrip_master_map
+        try:
+            import requests
+            resp = requests.get(_SCRIP_MASTER_URL, timeout=30)
+            resp.raise_for_status()
+            data = resp.json()
+            mapping: Dict[str, str] = {}
+            for row in data:
+                if row.get("exch_seg") != "NSE":
+                    continue
+                tsym = str(row.get("symbol") or "")
+                if not tsym.endswith("-EQ"):  # NSE cash equity / ETFs
+                    continue
+                token = row.get("token")
+                if not token:
+                    continue
+                mapping[tsym[:-3].upper()] = str(token)  # strip "-EQ"
+                name = str(row.get("name") or "").upper()
+                if name:
+                    mapping.setdefault(name, str(token))
+            if mapping:
+                _scrip_master_map = mapping
+                _scrip_master_loaded_at = time.time()
+                logger.info("Angel scrip master loaded: %d NSE equity symbols.", len(mapping))
+        except Exception as e:
+            logger.warning(
+                "Angel scrip master load failed (%s); falling back to searchScrip.", e
+            )
+    return _scrip_master_map
 
 
 class BaseMarketDataProvider(ABC):
@@ -470,10 +530,24 @@ class AngelOneDataProvider(BaseMarketDataProvider):
             self._api = None
 
     def _resolve_token(self, symbol: str, exchange: str = "NSE") -> Optional[str]:
-        """Resolve a symbol to Angel's numeric token via searchScrip (cached)."""
+        """Resolve a symbol to Angel's numeric token.
+
+        Order: per-session cache -> daily instrument master (no API call) ->
+        searchScrip as a last resort (Angel rate-limits searchScrip hard, so it
+        is only hit for symbols the master doesn't cover or non-NSE exchanges).
+        """
         clean = symbol.upper().replace(".NS", "").replace(".BO", "").strip()
         if clean in self._token_cache:
             return self._token_cache[clean]
+
+        # Primary: local instrument master for NSE equity — zero API calls.
+        if exchange == "NSE":
+            token = _load_angel_scrip_master().get(clean)
+            if token:
+                self._token_cache[clean] = token
+                return token
+
+        # Fallback: searchScrip (rate-limited) for master misses / other exchanges.
         try:
             r = self._api.searchScrip(exchange, clean)
             hits = (r or {}).get("data") or []
