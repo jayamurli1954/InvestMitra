@@ -11,6 +11,8 @@ from websocket_manager import manager
 logger = logging.getLogger(__name__)
 
 MARKET_CACHE_TTL_SECONDS = int(os.environ.get("MARKET_CACHE_TTL_SECONDS", "600"))
+# Indices move every tick during market hours, so cache them briefly only.
+_INDICES_CACHE_TTL_SECONDS = int(os.environ.get("INDICES_CACHE_TTL_SECONDS", "30"))
 _INDICES_CACHE = {"data": [], "ts": 0.0}
 _MAJOR_STOCKS_CACHE = {"data": [], "ts": 0.0}
 
@@ -346,31 +348,62 @@ def get_major_world_stocks() -> List[Dict]:
     ]
 
 def get_market_indices() -> List[Dict]:
-    """Fetch market indices data"""
-    if _is_cache_fresh(_INDICES_CACHE):
+    """Fetch market indices data.
+
+    Indian indices (NIFTY 50 / NIFTY Bank / SENSEX) come live from the connected
+    broker (Angel) when available; the rest (Dow/NASDAQ/FTSE/…) come from yfinance.
+    Cached for a short window so the dashboard refreshes during market hours.
+    """
+    if _INDICES_CACHE["data"] and (time.time() - _INDICES_CACHE["ts"]) < _INDICES_CACHE_TTL_SECONDS:
         return _INDICES_CACHE["data"]
 
-    indices_data = []
-    symbols = list(MARKET_INDICES.keys())
-    try:
-        hist = yf.download(
-            tickers=" ".join(symbols),
-            period="5d",
-            interval="1d",
-            group_by="ticker",
-            auto_adjust=False,
-            progress=False,
-            threads=False,
-        )
-        for symbol, name in MARKET_INDICES.items():
-            current_price, prev_close = _extract_close_prices(hist, symbol)
-            if current_price is None:
-                continue
-            indices_data.append(
-                _build_market_point(name=name, current_price=current_price, prev_close=prev_close)
+    # 1) Live Indian indices from the broker, when connected.
+    live_overrides: Dict[str, Dict] = {}
+    prov = _provider()
+    if prov is not None and hasattr(prov, "get_index_quotes"):
+        try:
+            live_overrides = prov.get_index_quotes() or {}
+        except Exception as e:
+            logger.warning(f"Broker index quotes failed: {e}")
+
+    # 2) yfinance for the remaining (global) indices.
+    yf_points: Dict[str, Dict] = {}
+    remaining = [sym for sym, name in MARKET_INDICES.items() if name not in live_overrides]
+    if remaining:
+        try:
+            hist = yf.download(
+                tickers=" ".join(remaining),
+                period="5d",
+                interval="1d",
+                group_by="ticker",
+                auto_adjust=False,
+                progress=False,
+                threads=False,
             )
-    except Exception as e:
-        logger.error(f"Error fetching market indices batch: {str(e)}")
+            for symbol in remaining:
+                name = MARKET_INDICES[symbol]
+                current_price, prev_close = _extract_close_prices(hist, symbol)
+                if current_price is None:
+                    continue
+                yf_points[name] = _build_market_point(
+                    name=name, current_price=current_price, prev_close=prev_close
+                )
+        except Exception as e:
+            logger.error(f"Error fetching market indices batch: {str(e)}")
+
+    # 3) Assemble in the configured display order, broker values preferred.
+    indices_data = []
+    for symbol, name in MARKET_INDICES.items():
+        if name in live_overrides:
+            o = live_overrides[name]
+            indices_data.append({
+                "name": name,
+                "value": round(float(o.get("value", 0.0)), 2),
+                "change": round(float(o.get("change", 0.0)), 2),
+                "change_percent": round(float(o.get("change_percent", 0.0)), 2),
+            })
+        elif name in yf_points:
+            indices_data.append(yf_points[name])
 
     if indices_data:
         _INDICES_CACHE["data"] = indices_data

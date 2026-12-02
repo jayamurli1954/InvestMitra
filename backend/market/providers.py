@@ -598,6 +598,47 @@ class AngelOneDataProvider(BaseMarketDataProvider):
             logger.warning(f"Angel holdings fetch failed: {e}")
             return []
 
+    # Angel index tokens (verified against OpenAPIScripMaster): exch -> token.
+    _INDEX_TOKENS = {
+        "NIFTY 50": ("NSE", "99926000"),
+        "NIFTY Bank": ("NSE", "99926009"),
+        "SENSEX": ("BSE", "99919000"),
+    }
+
+    def get_index_quotes(self, names: Optional[List[str]] = None) -> Dict[str, Dict[str, float]]:
+        """Live index quotes (value/change/change_percent) from Angel FULL market
+        data. Indian indices only; returns {} when not connected or on error so the
+        caller can fall back to yfinance."""
+        if not self._ready:
+            return {}
+        wanted = [n for n in (names or self._INDEX_TOKENS) if n in self._INDEX_TOKENS]
+        by_exch: Dict[str, List[str]] = {}
+        tok_to_name: Dict[str, str] = {}
+        for name in wanted:
+            exch, token = self._INDEX_TOKENS[name]
+            by_exch.setdefault(exch, []).append(token)
+            tok_to_name[token] = name
+        out: Dict[str, Dict[str, float]] = {}
+        try:
+            md = self._api.getMarketData("FULL", by_exch)
+            fetched = ((md or {}).get("data") or {}).get("fetched") or []
+            for row in fetched:
+                token = str(row.get("symbolToken") or row.get("symboltoken") or "")
+                name = tok_to_name.get(token)
+                if not name:
+                    continue
+                ltp = float(row.get("ltp") or 0.0)
+                if ltp <= 0:
+                    continue
+                out[name] = {
+                    "value": ltp,
+                    "change": float(row.get("netChange") or 0.0),
+                    "change_percent": float(row.get("percentChange") or 0.0),
+                }
+        except Exception as e:
+            logger.warning("Angel index quotes failed: %s", e)
+        return out
+
 
 def build_holdings_providers():
     """Return [(display_name, provider)] for configured, connected holdings-capable
