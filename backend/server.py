@@ -46,6 +46,7 @@ from analytics import (
     calculate_rebalancing_suggestions,
     generate_stock_recommendations,
 )
+from sebi_compliance_guard import SEBI_DISCLAIMER_TEXT
 from performance import generate_performance_summary
 from backtesting import backtest_strategy, calculate_strategy_score, generate_backtest_recommendations
 from analysis import (
@@ -2347,7 +2348,7 @@ async def get_rebalancing_suggestions(
                 holding["current_price"] = mf_info.get('current_nav', 0)
 
     suggestions = calculate_rebalancing_suggestions(holdings, target_allocation, stock_data)
-    return {"suggestions": suggestions}
+    return {"suggestions": suggestions, "disclaimer": SEBI_DISCLAIMER_TEXT}
 
 @api_router.get("/analytics/recommendations")
 async def get_stock_recommendations(
@@ -2385,7 +2386,7 @@ async def get_stock_recommendations(
         criteria, all_stocks_detailed, existing_symbols, limit=10
     )
     
-    return {"recommendations": recommendations, "criteria": criteria}
+    return {"recommendations": recommendations, "criteria": criteria, "disclaimer": SEBI_DISCLAIMER_TEXT}
 
 # Enable CORS and Private Network Access for Chromium WebView2 desktop windows
 @app.middleware("http")

@@ -255,7 +255,8 @@ def calculate_rebalancing_suggestions(
         
         if abs(difference) > 5:  # Only suggest if difference > 5%
             amount = (difference / 100) * total_value
-            action = "Buy" if difference > 0 else "Sell"
+            # Factual drift label (not a directive buy/sell call) for SEBI compliance.
+            action = "Under-target" if difference > 0 else "Over-target"
             
             suggestions.append({
                 "sector": sector,
@@ -408,7 +409,8 @@ def generate_stock_recommendations(
                 "dividend_yield": stock.get("dividend_yield"),
                 "score": score,
                 "reasons": reasons,
-                "recommendation": "Strong Buy" if score >= 80 else "Buy" if score >= 65 else "Consider"
+                # Factual criteria-match label (not a buy/sell call) for SEBI compliance.
+                "recommendation": "Strong Match" if score >= 80 else "Good Match" if score >= 65 else "Partial Match"
             })
     
     # Sort by score

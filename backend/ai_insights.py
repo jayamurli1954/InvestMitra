@@ -712,13 +712,13 @@ Return ONLY valid JSON:
 {{
     "persona": "Warren Buffett & Charlie Munger",
     "score": 85,
-    "verdict": "Strong Moat / Accumulate at Fair Price",
+    "verdict": "Strong Moat / Fairly Valued",
     "key_points": [
         "High ROCE indicates strong capital efficiency and pricing power in the Indian market.",
         "Consistently generates healthy free cash flows to withstand macroeconomic cycles.",
         "Management demonstrates disciplined capital allocation with low financial leverage."
     ],
-    "recommendation": "Buy on dips near intrinsic valuation."
+    "recommendation": "Appears attractively valued near intrinsic value."
 }}
 """,
         "lynch": f"""
@@ -736,7 +736,7 @@ Return ONLY valid JSON:
         "Strong consumer and industrial footprint in expanding domestic Indian markets.",
         "Room for continued institutional expansion as earnings compounding continues."
     ],
-    "recommendation": "Hold and add on quarterly earnings dips."
+    "recommendation": "Steady compounding profile; monitor quarterly earnings."
 }}
 """,
         "graham": f"""
@@ -754,7 +754,7 @@ Return ONLY valid JSON:
         "Valuation multiples are within acceptable boundaries relative to tangible book value.",
         "Requires disciplined entry timing to maximize true downside protection."
     ],
-    "recommendation": "Suitable for conservative allocation with strict stop limits."
+    "recommendation": "Fits a conservative-value profile with disciplined risk limits."
 }}
 """,
         "sebi_guard": f"""
@@ -782,9 +782,9 @@ Return ONLY valid JSON:
     if client is None:
         # Return structured fallback if Gemini is offline
         fallback_data = {
-            "buffett": {"persona": "Warren Buffett", "score": 80, "verdict": "Moat Evaluated", "key_points": [f"{symbol} exhibits solid operational ROCE.", "Good competitive positioning in {sector}."], "recommendation": "Hold for long-term compound growth."},
-            "lynch": {"persona": "Peter Lynch", "score": 75, "verdict": "Steady Compounding", "key_points": [f"Decent growth runway for {symbol}.", "Monitor quarterly revenue trajectory."], "recommendation": "Accumulate systematically."},
-            "graham": {"persona": "Benjamin Graham", "score": 70, "verdict": "Fair Value", "key_points": [f"Conservative balance sheet metrics.", "P/E multiple aligned with peer group."], "recommendation": "Buy at margin of safety discount."},
+            "buffett": {"persona": "Warren Buffett", "score": 80, "verdict": "Moat Evaluated", "key_points": [f"{symbol} exhibits solid operational ROCE.", "Good competitive positioning in {sector}."], "recommendation": "Long-term compounding characteristics."},
+            "lynch": {"persona": "Peter Lynch", "score": 75, "verdict": "Steady Compounding", "key_points": [f"Decent growth runway for {symbol}.", "Monitor quarterly revenue trajectory."], "recommendation": "Steady systematic growth profile."},
+            "graham": {"persona": "Benjamin Graham", "score": 70, "verdict": "Fair Value", "key_points": [f"Conservative balance sheet metrics.", "P/E multiple aligned with peer group."], "recommendation": "Trades with a margin-of-safety profile."},
             "sebi_guard": {"persona": "SEBI Risk Guard", "score": 88, "verdict": "Clean Governance", "key_points": ["Low promoter pledge levels.", "No surveillance flags on exchanges."], "recommendation": "Low compliance risk."}
         }
         return fallback_data.get(persona_key, fallback_data["buffett"])
