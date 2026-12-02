@@ -73,6 +73,44 @@ def _load_angel_scrip_master(force: bool = False) -> Dict[str, str]:
     return _scrip_master_map
 
 
+# Example/placeholder values that commonly linger in .env files or a shared
+# Render environment group. Treated as "unset" so a stray
+# ANGEL_CLIENT_CODE=your-client-code can never silently shadow a real
+# ANGEL_CLIENT_ID (the bug that broke Angel login in production).
+_ANGEL_PLACEHOLDERS = {
+    "", "your-client-code", "your-client-id", "your-api-key", "your-mpin",
+    "your-password", "your-totp-secret", "your-totp", "your-totp-key",
+    "placeholder", "changeme", "change-me", "none", "null", "xxxx",
+}
+
+
+def _angel_real(value: Optional[str]) -> Optional[str]:
+    """Return value if it looks like a real credential, else None."""
+    if value is None:
+        return None
+    return None if str(value).strip().lower() in _ANGEL_PLACEHOLDERS else value
+
+
+def _angel_first_real(*candidates, with_source: bool = False):
+    """First non-empty, non-placeholder value among candidates.
+
+    With with_source=True each candidate is a (label, value) pair and the
+    matching label is returned too, so the diagnostic log reports the env var
+    actually used (not one holding a placeholder).
+    """
+    if with_source:
+        for label, value in candidates:
+            real = _angel_real(value)
+            if real:
+                return real, label
+        return None, "none"
+    for value in candidates:
+        real = _angel_real(value)
+        if real:
+            return real
+    return None
+
+
 class BaseMarketDataProvider(ABC):
     """Abstract Base Class for Market Data Providers."""
 
@@ -485,36 +523,38 @@ class AngelOneDataProvider(BaseMarketDataProvider):
             logger.warning(f"Angel SmartAPI SDK not installed; provider disabled: {e}")
             return
 
-        # Per-user credentials take priority; fall back to env for single-user setups.
+        # Per-user credentials take priority; fall back to env for single-user
+        # setups. Placeholder values (e.g. a stray ANGEL_CLIENT_CODE=your-client-code
+        # in a shared env group) are skipped so a real ANGEL_CLIENT_ID still wins.
         creds = creds or {}
-        api_key = creds.get("api_key") or os.getenv("ANGEL_API_KEY")
-        client_code = (creds.get("client_code") or creds.get("client_id")
-                       or os.getenv("ANGEL_CLIENT_CODE") or os.getenv("ANGEL_CLIENT_ID"))
-        mpin = (creds.get("mpin") or creds.get("password")
-                or os.getenv("ANGEL_MPIN") or os.getenv("ANGEL_PASSWORD"))
-        totp_secret = creds.get("totp_secret") or os.getenv("ANGEL_TOTP_SECRET")
+        api_key = _angel_first_real(creds.get("api_key"), os.getenv("ANGEL_API_KEY"))
+        client_code, _cc_src = _angel_first_real(
+            ("per-user", creds.get("client_code") or creds.get("client_id")),
+            ("ANGEL_CLIENT_CODE", os.getenv("ANGEL_CLIENT_CODE")),
+            ("ANGEL_CLIENT_ID", os.getenv("ANGEL_CLIENT_ID")),
+            with_source=True,
+        )
+        mpin, _pw_src = _angel_first_real(
+            ("per-user", creds.get("mpin") or creds.get("password")),
+            ("ANGEL_MPIN", os.getenv("ANGEL_MPIN")),
+            ("ANGEL_PASSWORD", os.getenv("ANGEL_PASSWORD")),
+            with_source=True,
+        )
+        totp_secret = _angel_first_real(creds.get("totp_secret"), os.getenv("ANGEL_TOTP_SECRET"))
         if not all([api_key, client_code, mpin, totp_secret]):
-            logger.warning("Angel One not configured (ANGEL_* env); provider disabled.")
+            logger.warning(
+                "Angel One not configured (missing or placeholder-only ANGEL_* "
+                "credentials); provider disabled."
+            )
             return
 
-        # Masked diagnostic: reveals which env var fed the client_code so a stale
-        # ANGEL_CLIENT_CODE/ANGEL_MPIN shadowing ANGEL_CLIENT_ID/ANGEL_PASSWORD is
-        # obvious in the Render log, without ever printing the secret value.
+        # Masked diagnostic (never prints a secret): reports the env var actually
+        # used, so a placeholder being skipped in favour of the real value is clear.
         def _mask(v):
             v = str(v or "")
             return f"{v[:2]}…{v[-2:]} (len {len(v)})" if len(v) > 4 else f"(len {len(v)})"
-        _cc_src = ("per-user" if (creds.get("client_code") or creds.get("client_id"))
-                   else "ANGEL_CLIENT_CODE" if os.getenv("ANGEL_CLIENT_CODE")
-                   else "ANGEL_CLIENT_ID" if os.getenv("ANGEL_CLIENT_ID") else "none")
-        _pw_src = ("per-user" if (creds.get("mpin") or creds.get("password"))
-                   else "ANGEL_MPIN" if os.getenv("ANGEL_MPIN")
-                   else "ANGEL_PASSWORD" if os.getenv("ANGEL_PASSWORD") else "none")
         logger.info("Angel login creds: client_code from %s = %s; password from %s = %s",
                     _cc_src, _mask(client_code), _pw_src, _mask(mpin))
-        if str(client_code).strip().lower() in {"your-client-code", "your-client-id", "placeholder"}:
-            logger.error("Angel client_code is a PLACEHOLDER (%r). Set the REAL value in Render — "
-                         "note ANGEL_CLIENT_CODE overrides ANGEL_CLIENT_ID if both exist.",
-                         client_code)
         try:
             self._api = SmartConnect(api_key=api_key)
             otp = pyotp.TOTP(totp_secret).now()
